@@ -1,14 +1,15 @@
-﻿'use client';
+'use client';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import { MdAdd, MdDelete, MdSave, MdLocalShipping, MdCheckCircle, MdInventory, MdEdit, MdClose, MdSearch, MdPersonAdd, MdArrowUpward, MdArrowDownward, MdUnfoldMore, MdChevronLeft, MdChevronRight, MdVisibility, MdFullscreen, MdFullscreenExit } from 'react-icons/md';
-import { SmartTable, type SmartColumn, TextField } from '@/components';
+import { SmartTable, type SmartColumn, TextField, DetailsTable } from '@/components';
 import smartStyles from '@/components/SmartTable.module.css';
 import {
   useGetDrugsQuery,
   useSavePurchaseMutation,
   useUpdateDrugPurchaseItemMutation,
   useDeleteDrugPurchaseItemMutation,
+  useGetPurchasesQuery,
   useGetDrugStocksQuery,
   useDispatchDrugMutation,
   useGetDispatchedDrugsQuery,
@@ -67,7 +68,29 @@ export default function PurchasedDrugsPage() {
   const [tab, setTab] = useState<Tab>('register');
 
   const { data: drugs = [] } = useGetDrugsQuery();
+  const { data: allPurchases } = useGetPurchasesQuery();
   const { data: stocks = [] } = useGetDrugStocksQuery();
+
+  // A batch is unique only within the same drug and invoice.
+  const normalizeBatchKey = (value?: string | null) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const sameDrug = (leftId?: string | null, leftName?: string | null, rightId?: string | null, rightName?: string | null) =>
+    leftId && rightId
+      ? normalizeBatchKey(leftId) === normalizeBatchKey(rightId)
+      : normalizeBatchKey(leftName) === normalizeBatchKey(rightName);
+  const batchInvoiceCombinationExists = (
+    drugId: string | null | undefined,
+    drugName: string,
+    batchNo: string,
+    invoiceNo: string,
+    excludeItemId?: string,
+  ) => (allPurchases?.data ?? []).some(p =>
+    p.status !== 'REJECTED' && normalizeBatchKey(p.invoiceNo) === normalizeBatchKey(invoiceNo) &&
+    (p.items ?? []).some(it =>
+      it.id !== excludeItemId &&
+      normalizeBatchKey(it.batchNo) === normalizeBatchKey(batchNo) &&
+      sameDrug(drugId, drugName, it.drugId, it.drugName)
+    )
+  );
   const visibleStocks = (stocks as DrugPurchaseItem[]).filter(s => s.qtyRemaining > 0);
   const { data: dispatched = [], isLoading: dispatchedLoading, error: dispatchedError } = useGetDispatchedDrugsQuery();
   const hasToken = typeof window !== 'undefined' && localStorage.getItem('accessToken');
@@ -147,6 +170,12 @@ export default function PurchasedDrugsPage() {
   };
 
   const saveEditStock = async (s: DrugPurchaseItem) => {
+    const newBatch = String(editStockForm.batchNo ?? '').trim();
+    const stockInvoice = (allPurchases?.data ?? []).find(p => p.id === s.purchaseId)?.invoiceNo ?? '';
+    if (newBatch && normalizeBatchKey(newBatch) !== normalizeBatchKey(s.batchNo) && batchInvoiceCombinationExists(s.drugId, s.drugName, newBatch, stockInvoice, s.id)) {
+      toast.error(`Batch "${newBatch}" for drug "${s.drugName}" is already registered on invoice "${stockInvoice}". Use a different batch number or invoice.`);
+      return;
+    }
     try {
       const body: Partial<CreateDrugPurchaseItem> & { id: string } = { id: s.id };
       if (editStockForm.batchNo !== (s.batchNo || '')) body.batchNo = editStockForm.batchNo || undefined;
@@ -221,11 +250,15 @@ export default function PurchasedDrugsPage() {
   const dispatchedEnriched = useMemo(() => (dispatched as DrugDispatch[]).map(d => {
     const by = userMap[d.dispatchedBy ?? ''];
     const toUser = d.dispatchedToUser;
-    const drugName = d.items?.length ? (() => {
-      const first = d.items[0];
-      const stock = (stocks as DrugPurchaseItem[]).find(s => s.id === first.purchaseItemId);
-      return stock ? stockLabel(stock) : first.purchaseItemId;
-    })() : '';
+    const drugName = d.items?.map(item => {
+      const stock = (stocks as DrugPurchaseItem[]).find(s => s.id === item.purchaseItemId);
+      const drug = item.purchaseItem?.drug;
+      return stock
+        ? stockLabel(stock)
+        : drug
+          ? `${drug.genericName} ${drug.dosageForm} - ${drug.strength}`
+          : item.purchaseItem?.drugName || item.purchaseItemId;
+    }).filter(Boolean).join(', ') ?? '';
     return {
       ...d,
       _dispatchedBy: by ? `${by.firstName} ${by.fatherName}` : 'Unknown',
@@ -234,6 +267,8 @@ export default function PurchasedDrugsPage() {
       _qtyDispatched: d.items?.reduce((s: number, it: any) => s + Number(it.quantity ?? 0), 0) || 0,
     };
   }), [dispatched, userMap, stocks]);
+
+  const pendingDispatchRows = dispatchedEnriched.filter(d => d.dispatchStatus === 'Pending');
 
   const dispatchedColumns = useMemo<SmartColumn<any>[]>(() => [
     { header: 'Drug Name', accessor: '_drugName' as any, sortable: true },
@@ -264,6 +299,22 @@ export default function PurchasedDrugsPage() {
     if (filled.some((it) => it.quantity < 1)) { toast.error('Quantity must be at least 1 for all rows'); return; }
     if (filled.some((it) => Number(it.purchasePrice ?? 0) <= 0)) { toast.error('Purchase price must be greater than 0'); return; }
     if (filled.some((it) => Number(it.salePrice ?? 0) <= 0)) { toast.error('Sale price must be greater than 0'); return; }
+
+    const submittedBatchKeys = new Set<string>();
+    for (const it of filled) {
+      const batch = String(it.batchNo ?? '').trim();
+      if (!batch) continue;
+      const drugKey = it.drugId
+        ? `id:${normalizeBatchKey(it.drugId)}`
+        : `name:${normalizeBatchKey(it.drugName)}`;
+      const batchKey = `${drugKey}\u0000${normalizeBatchKey(batch)}\u0000${normalizeBatchKey(invoiceNo)}`;
+      if (submittedBatchKeys.has(batchKey) || batchInvoiceCombinationExists(it.drugId, it.drugName, batch, invoiceNo)) {
+        toast.error(`Drug "${it.drugName}" with batch "${batch}" is already registered on invoice "${invoiceNo}". Change the batch number or invoice.`);
+        return;
+      }
+      submittedBatchKeys.add(batchKey);
+    }
+
     try {
       await savePurchase({
         invoiceNo,
@@ -282,7 +333,7 @@ export default function PurchasedDrugsPage() {
         })),
       }).unwrap();
 
-      toast.success('Purchase saved successfully!');
+      toast.success('Purchase saved. Pending approval before it appears in stock.');
 
       setInvoiceNo('');
       setSupplierId(undefined);
@@ -375,6 +426,28 @@ export default function PurchasedDrugsPage() {
     }
   };
 
+  const renderStockDetails = (stock: DrugPurchaseItem) => {
+    const purchase = allPurchases?.data.find(p => p.id === stock.purchaseId);
+    const supplier = suppliers.find(s => s.id === purchase?.supplierId);
+
+    return (
+      <DetailsTable
+        rows={[
+          { label: 'Invoice Number', value: purchase?.invoiceNo || '—' },
+          { label: 'Supplier', value: supplier?.name || '—' },
+          { label: 'Purchase Date', value: purchase?.purchaseDate ? formatServerDate(purchase.purchaseDate) : '—' },
+          { label: 'Batch Number', value: stock.batchNo || '—' },
+          { label: 'Expiry Date', value: stock.expiryDate ? formatServerDate(stock.expiryDate) : '—' },
+          { label: 'Quantity Purchased', value: Number(stock.quantity ?? 0).toLocaleString() },
+          { label: 'Quantity Remaining', value: Number(stock.qtyRemaining ?? 0).toLocaleString() },
+          { label: 'Purchase Price', value: Number(stock.purchasePrice ?? 0).toFixed(2) },
+          { label: 'Sale Price', value: Number(stock.salePrice ?? 0).toFixed(2) },
+          { label: 'Stock Cost', value: (Number(stock.purchasePrice ?? 0) * Number(stock.qtyRemaining ?? 0)).toFixed(2) },
+        ]}
+      />
+    );
+  };
+
   return (
     <div className={styles.page}>
       <div className={styles.pageTitleRow}>
@@ -422,82 +495,82 @@ export default function PurchasedDrugsPage() {
             </div>
           </div>
 
-          <div className={smartStyles.tableWrap}>
-            <table className={`${smartStyles.table} ${styles.registerTable}`}>
-              <thead>
-                <tr>
-                  <th className={smartStyles.th}>Drug <span className={styles.req}>*</span></th>
-                  <th className={smartStyles.th}>UOM</th>
-                  <th className={smartStyles.th}>Batch No</th>
-                  <th className={smartStyles.th}>Expiry</th>
-                  <th className={smartStyles.th}>Qty <span className={styles.req}>*</span></th>
-                  <th className={smartStyles.th}>Purchase Price <span className={styles.req}>*</span></th>
-                  <th className={smartStyles.th}>Sale Price <span className={styles.req}>*</span></th>
-                  <th className={smartStyles.th}>Total</th>
-                  <th className={smartStyles.th}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item, i) => (
-                  <tr key={i}>
-                    <td className={styles.drugCell}>
-                      <div className={styles.searchSelectWrap}>
-                        <TextField
-                          ref={el => { inputRefs.current[i] = el; }}
-                          value={drugSearchActive === i ? drugSearch : (() => { const d = drugs.find(x => x.id === item.drugId); return d ? `${d.genericName} ${d.dosageForm} - ${d.strength}` : ''; })()}
-                          onChange={(e) => { setDrugSearch(e.target.value); setDrugSearchActive(i); }}
-                          onFocus={(e) => {
-                            setDrugSearch(''); setDrugSearchActive(i);
-                            const r = e.currentTarget.getBoundingClientRect();
-                            const spaceBelow = window.innerHeight - r.bottom;
-                            setDropdownPos({ top: r.bottom, left: r.left, width: r.width, maxH: Math.min(320, spaceBelow - 8) });
-                          }}
-                          placeholder="Search drug..." />
-                        {item.drugId && drugSearchActive !== i && (
-                          <button type="button" className={styles.clearSearchBtn} onClick={() => { updateItem(i, 'drugId', ''); inputRefs.current[i]?.focus(); }} title="Clear">✕</button>
-                        )}
-                        {drugSearchActive === i && dropdownPos && (
-                          <>
-                            <div className={styles.searchOverlay} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setDrugSearchActive(-1); setDropdownPos(null); }} />
-                            <div className={styles.searchDropdownFixed} style={{ top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, maxHeight: dropdownPos.maxH }} onClick={(e) => e.stopPropagation()}>
-                              {drugs.filter(d => !drugSearch || d.genericName.toLowerCase().includes(drugSearch.toLowerCase()) || d.strength.toLowerCase().includes(drugSearch.toLowerCase()))
-                                .map(d => (
-                                  <div key={d.id} className={`${styles.searchOption} ${item.drugId === d.id ? styles.searchOptionActive : ''}`}
-                                    onClick={() => { updateItem(i, 'drugId', d.id); setDrugSearchActive(-1); setDropdownPos(null); setDrugSearch(''); }}>
-                                    {d.genericName} {d.dosageForm} - {d.strength}
+          <SmartTable
+            data={items.map((item, index) => ({ ...item, _rowKey: index }))}
+            columns={[
+              {
+                header: <>Drug <span className={styles.req}>*</span></>,
+                width: '280px',
+                sortable: false,
+                render: (row) => {
+                  const i = row._rowKey;
+                  const item = items[i];
+                  const selectedDrug = drugs.find(x => x.id === item.drugId);
+                  const selectedLabel = selectedDrug ? `${selectedDrug.genericName} ${selectedDrug.dosageForm} - ${selectedDrug.strength}` : '';
+                  return (
+                    <div className={styles.searchSelectWrap}>
+                      <TextField
+                        ref={el => { inputRefs.current[i] = el; }}
+                        w="100%"
+                        title={drugSearchActive === i ? (drugSearch || 'Search drug...') : selectedLabel}
+                        value={drugSearchActive === i ? drugSearch : selectedLabel}
+                        onChange={(e) => { setDrugSearch(e.target.value); setDrugSearchActive(i); }}
+                        onFocus={(e) => {
+                          setDrugSearch(''); setDrugSearchActive(i);
+                          const r = e.currentTarget.getBoundingClientRect();
+                          const spaceBelow = window.innerHeight - r.bottom;
+                          const dropWidth = Math.min(480, Math.max(380, r.width + 140), window.innerWidth - 24);
+                          setDropdownPos({
+                            top: r.bottom,
+                            left: Math.max(12, Math.min(r.left, window.innerWidth - dropWidth - 12)),
+                            width: dropWidth,
+                            maxH: Math.max(160, Math.min(360, spaceBelow - 8)),
+                          });
+                        }}
+                        placeholder="Search drug..." />
+                      {item.drugId && drugSearchActive !== i && (
+                        <button type="button" className={styles.clearSearchBtn} onClick={() => { updateItem(i, 'drugId', ''); inputRefs.current[i]?.focus(); }} title="Clear">✕</button>
+                      )}
+                      {drugSearchActive === i && dropdownPos && (
+                        <>
+                          <div className={styles.searchOverlay} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setDrugSearchActive(-1); setDropdownPos(null); }} />
+                          <div className={styles.searchDropdownFixed} style={{ top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, maxHeight: dropdownPos.maxH }} onClick={(e) => e.stopPropagation()}>
+                            {drugs.filter(d => !drugSearch || d.genericName.toLowerCase().includes(drugSearch.toLowerCase()) || d.strength.toLowerCase().includes(drugSearch.toLowerCase()))
+                              .map(d => (
+                                <div key={d.id} className={`${styles.searchOption} ${item.drugId === d.id ? styles.searchOptionActive : ''}`}
+                                  title={`${d.genericName} ${d.dosageForm} - ${d.strength}`}
+                                  onClick={() => { updateItem(i, 'drugId', d.id); setDrugSearchActive(-1); setDropdownPos(null); setDrugSearch(''); }}>
+                                  {d.genericName} {d.dosageForm} - {d.strength}
                                 </div>
                               ))}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                    <td><TextField w={120} value={item.uom} onChange={(e) => updateItem(i, 'uom', e.target.value)} placeholder="Tablet" readOnly={!!item.drugId && !!drugs.find(d => d.id === item.drugId)?.unitOfMeasure} /></td>
-                    <td><TextField value={item.batchNo} onChange={(e) => updateItem(i, 'batchNo', e.target.value)} placeholder="Batch" /></td>
-                    <td><TextField type="date" value={item.expiryDate} onChange={(e) => updateItem(i, 'expiryDate', e.target.value)} /></td>
-                    <td><TextField value={item.quantity || ''} onChange={(e) => updateItem(i, 'quantity', Number(e.target.value) || 0)} placeholder="1" /></td>
-                    <td><TextField value={item.purchasePrice === 0 ? '' : String(item.purchasePrice)} onChange={(e) => updateItem(i, 'purchasePrice', e.target.value)} placeholder="0.00" /></td>
-                    <td><TextField value={item.salePrice === 0 ? '' : String(item.salePrice)} onChange={(e) => updateItem(i, 'salePrice', e.target.value)} placeholder="0.00" /></td>
-                    <td className={styles.totalCell}>{(Number(item.quantity ?? 0) * Number(item.purchasePrice ?? 0)).toFixed(2)}</td>
-                    <td>
-                      <button className={styles.rowDeleteBtn} onClick={() => removeRow(i)} disabled={items.length === 1} title="Remove row">
-                        <MdDelete />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className={styles.totalRow}>
-                  <td colSpan={4} className={styles.totalLabel}>TOTAL</td>
-                  <td className={styles.totalQty}>{totalQty}</td>
-                  <td colSpan={3} />
-                  <td className={styles.totalAmt}>{totalAmt.toFixed(2)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                },
+              },
+              { header: 'UOM', sortable: false, render: (row) => <TextField w={120} value={row.uom} onChange={(e) => updateItem(row._rowKey, 'uom', e.target.value)} placeholder="Tablet" readOnly={!!row.drugId && !!drugs.find(d => d.id === row.drugId)?.unitOfMeasure} /> },
+              { header: 'Batch No', sortable: false, render: (row) => <TextField value={row.batchNo} onChange={(e) => updateItem(row._rowKey, 'batchNo', e.target.value)} placeholder="Batch" /> },
+              { header: 'Expiry', sortable: false, render: (row) => <TextField type="date" value={row.expiryDate} onChange={(e) => updateItem(row._rowKey, 'expiryDate', e.target.value)} /> },
+              { header: <>Qty <span className={styles.req}>*</span></>, sortable: false, textAlign: 'right', render: (row) => <TextField value={row.quantity || ''} onChange={(e) => updateItem(row._rowKey, 'quantity', Number(e.target.value) || 0)} placeholder="1" /> },
+              { header: <>Purchase Price <span className={styles.req}>*</span></>, sortable: false, textAlign: 'right', render: (row) => <TextField value={row.purchasePrice === 0 ? '' : String(row.purchasePrice)} onChange={(e) => updateItem(row._rowKey, 'purchasePrice', e.target.value)} placeholder="0.00" /> },
+              { header: <>Sale Price <span className={styles.req}>*</span></>, sortable: false, textAlign: 'right', render: (row) => <TextField value={row.salePrice === 0 ? '' : String(row.salePrice)} onChange={(e) => updateItem(row._rowKey, 'salePrice', e.target.value)} placeholder="0.00" /> },
+              { header: 'Total', sortable: false, textAlign: 'right', render: (row) => <span className={styles.totalCell}>{(Number(row.quantity ?? 0) * Number(row.purchasePrice ?? 0)).toFixed(2)}</span> },
+              { header: 'Action', sortable: false, textAlign: 'center', render: (row) => <button className={styles.rowDeleteBtn} onClick={() => removeRow(row._rowKey)} disabled={items.length === 1} title="Remove row"><MdDelete /></button> },
+            ]}
+            rowKey={(row) => row._rowKey}
+            withSearch={false}
+            withPagination={false}
+            withRowNumbers={false}
+            hideEntries
+            footer={<tr className={styles.totalRow}>
+              <td colSpan={4} className={styles.totalLabel}>TOTAL</td>
+              <td className={styles.totalQty}>{totalQty}</td>
+              <td colSpan={3} />
+              <td className={styles.totalAmt}>{totalAmt.toFixed(2)}</td>
+            </tr>}
+          />
 
           <div className={styles.tableActions}>
             <button className={styles.addRowBtn} onClick={addRow}><MdAdd /> Add Row</button>
@@ -591,12 +664,19 @@ export default function PurchasedDrugsPage() {
                   },
                   {
                     accessor: 'quantity' as keyof DrugPurchaseItem,
-                    header: 'Qty',
+                    header: 'Qty Purchased',
                     sortable: true,
                     textAlign: 'right',
                     render: (row) => editStockId === row.id
                       ? <TextField type="number" value={String(editStockForm.quantity)} onChange={(e) => setEditStockForm(p => ({ ...p, quantity: e.target.value }))} />
                       : row.quantity,
+                  },
+                  {
+                    accessor: 'qtyRemaining' as keyof DrugPurchaseItem,
+                    header: 'Qty Remaining',
+                    sortable: true,
+                    textAlign: 'right',
+                    render: (row) => Number(row.qtyRemaining ?? 0),
                   },
                   {
                     accessor: 'purchasePrice' as keyof DrugPurchaseItem,
@@ -617,11 +697,13 @@ export default function PurchasedDrugsPage() {
                       : Number(row.salePrice ?? 0).toFixed(2),
                   },
                   {
-                    header: 'Total Price',
+                    header: 'Stock Value (Cost)',
                     textAlign: 'right',
-                    render: (row) => editStockId === row.id
-                      ? (Number(editStockForm.purchasePrice) * Number(editStockForm.quantity)).toFixed(2)
-                      : (Number(row.purchasePrice ?? 0) * Number(row.quantity ?? 0)).toFixed(2),
+                    render: (row) => {
+                      const purchasePrice = editStockId === row.id ? Number(editStockForm.purchasePrice) : Number(row.purchasePrice ?? 0);
+                      const qtyRemaining = Number(row.qtyRemaining ?? 0);
+                      return (purchasePrice * qtyRemaining).toFixed(2);
+                    },
                   },
                   {
                     header: 'Actions',
@@ -645,17 +727,19 @@ export default function PurchasedDrugsPage() {
                 withPagination
                 withRowNumbers
                 defaultPageSize={25}
-                onRowClick={(row) => toggleStockSelect(row.id)}
+                hideEntries
+                expandedRowRender={renderStockDetails}
                 searchFilter={(row, q) => {
                   const dm = drugMap[row.drugId ?? ''];
                   const label = dm ? `${dm.genericName} ${dm.dosageForm} - ${dm.strength}` : row.drugName;
                   return label.toLowerCase().includes(q) || (row.batchNo || '').toLowerCase().includes(q);
                 }}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-                <div style={{ background: '#1a73e8', color: '#fff', padding: '8px 24px', borderRadius: 6, fontWeight: 700, fontSize: 15, letterSpacing: 0.5 }}>
-                  Grand Total Purchased: {stocks.reduce((s, it) => s + Number(it.quantity ?? 0), 0)} items | {stocks.reduce((s, it) => s + Number(it.purchasePrice ?? 0) * Number(it.quantity ?? 0), 0).toFixed(2)}
-                </div>
+              <div className={styles.stockSummary}>
+                <div><span>Stock lines</span><strong>{visibleStocks.length}</strong></div>
+                <div><span>Qty remaining</span><strong>{visibleStocks.reduce((sum, stock) => sum + Number(stock.qtyRemaining ?? 0), 0).toLocaleString()}</strong></div>
+                <div><span>Stock cost</span><strong>{visibleStocks.reduce((sum, stock) => sum + Number(stock.purchasePrice ?? 0) * Number(stock.qtyRemaining ?? 0), 0).toFixed(2)}</strong></div>
+                <div><span>Sale value</span><strong>{visibleStocks.reduce((sum, stock) => sum + Number(stock.salePrice ?? 0) * Number(stock.qtyRemaining ?? 0), 0).toFixed(2)}</strong></div>
               </div>
             </>
           )}
@@ -666,58 +750,71 @@ export default function PurchasedDrugsPage() {
       {tab === 'dispatch' && (
         <div className={styles.tabContent}>
           <h2 className={styles.subTitle}>Dispatch Drugs from Stock</h2>
+          {pendingDispatches > 0 && (
+            <div style={{ marginBottom: 24 }}>
+              {dispatchedError ? (
+                <p style={{ color: 'red', background: '#fff0f0', padding: 8, borderRadius: 4 }}>
+                  Error loading pending dispatches: {JSON.stringify(dispatchedError)}
+                </p>
+              ) : (
+                <SmartTable
+                  data={pendingDispatchRows}
+                  columns={dispatchedColumns}
+                  isLoading={dispatchedLoading}
+                  rowKey={(row: any) => row.id}
+                  withSearch
+                  withPagination
+                  withRowNumbers
+                  defaultPageSize={10}
+                    emptyMessage="No pending dispatches."
+                />
+              )}
+            </div>
+          )}
           {dispatchItems.length === 0 ? (
-            <p className={smartStyles.emptyCell}>Select stock items from the Stocks tab to dispatch.</p>
+            pendingDispatches === 0 && !dispatchedLoading && <p className={smartStyles.emptyCell}>Select stock items from the Stocks tab to dispatch.</p>
           ) : (
             <>
-              <div className={smartStyles.tableWrap}>
-            <table className={smartStyles.table}>
-                  <thead>
-                    <tr>
-                      <th className={smartStyles.th}>Drug Name</th>
-                      <th className={smartStyles.th}>Available Qty</th>
-                      <th className={smartStyles.th}>Dispatch Qty <span className={styles.req}>*</span></th>
-                      <th className={smartStyles.th}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dispatchItems.map((item, i) => {
-                      const stock = (stocks as DrugPurchaseItem[]).find(s => s.id === item.purchaseItemId);
-                      return (
-                        <tr key={i}>
-                          <td>
-                            {item.purchaseItemId && stock ? (
-                              <span className={styles.drugLabel}>{stockLabel(stock)} <span className={styles.batchLabel}>({stock.batchNo || 'N/A'})</span></span>
-                            ) : (
-                              <select value={item.purchaseItemId || ''} onChange={(e) => updateDispatchItem(i, 'purchaseItemId', e.target.value)} aria-label="Stock item">
-                                <option value="">Select stock...</option>
-                                {visibleStocks.map((s) => (
-                                  <option key={s.id} value={s.id}>
-                                    {stockLabel(s)} | Batch: {s.batchNo || 'N/A'} | Remaining: {s.qtyRemaining}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </td>
-                          <td className={styles.totalCell}>{Math.max(0, item.currentQty - (item.quantity || 0))}</td>
-                          <td>
-                            <TextField value={item.quantity || ''} inputMode="numeric"
-                              onChange={(e) => {
-                                const v = e.target.value.replace(/[^0-9]/g, '');
-                                updateDispatchItem(i, 'quantity', v ? Number(v) : 0);
-                              }} placeholder="1" />
-                          </td>
-                          <td>
-                            <button className={styles.rowDeleteBtn} onClick={() => removeDispatchRow(i)} disabled={dispatchItems.length === 1} title="Remove row">
-                              <MdDelete />
-                            </button>
-                          </td>
-                        </tr>
+              <SmartTable
+                data={dispatchItems.map((item, index) => ({ ...item, _rowKey: index }))}
+                columns={[
+                  {
+                    header: 'Drug Name',
+                    sortable: false,
+                    render: (row) => {
+                      const stock = (stocks as DrugPurchaseItem[]).find(s => s.id === row.purchaseItemId);
+                      return row.purchaseItemId && stock ? (
+                        <span className={styles.drugLabel}>{stockLabel(stock)} <span className={styles.batchLabel}>({stock.batchNo || 'N/A'})</span></span>
+                      ) : (
+                        <select value={row.purchaseItemId || ''} onChange={(e) => updateDispatchItem(row._rowKey, 'purchaseItemId', e.target.value)} aria-label="Stock item">
+                          <option value="">Select stock...</option>
+                          {visibleStocks.map(stockItem => (
+                            <option key={stockItem.id} value={stockItem.id}>
+                              {stockLabel(stockItem)} | Batch: {stockItem.batchNo || 'N/A'} | Remaining: {stockItem.qtyRemaining}
+                            </option>
+                          ))}
+                        </select>
                       );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                    },
+                  },
+                  { header: 'Available Qty', sortable: false, textAlign: 'right', render: (row) => <span className={styles.totalCell}>{Math.max(0, row.currentQty - (row.quantity || 0))}</span> },
+                  {
+                    header: <>Dispatch Qty <span className={styles.req}>*</span></>,
+                    sortable: false,
+                    textAlign: 'right',
+                    render: (row) => <TextField value={row.quantity || ''} inputMode="numeric" onChange={(e) => {
+                      const value = e.target.value.replace(/[^0-9]/g, '');
+                      updateDispatchItem(row._rowKey, 'quantity', value ? Number(value) : 0);
+                    }} placeholder="1" />,
+                  },
+                  { header: 'Action', sortable: false, textAlign: 'center', render: (row) => <button className={styles.rowDeleteBtn} onClick={() => removeDispatchRow(row._rowKey)} disabled={dispatchItems.length === 1} title="Remove row"><MdDelete /></button> },
+                ]}
+                rowKey={(row) => row._rowKey}
+                withSearch={false}
+                withPagination={false}
+                withRowNumbers={false}
+                hideEntries
+              />
               <div className={styles.tableActions}>
                 <button className={styles.addRowBtn} onClick={addDispatchRow}><MdAdd /> Add Item</button>
               </div>
@@ -779,21 +876,16 @@ export default function PurchasedDrugsPage() {
                   </div>
                 </div>
                 <div className={styles.modalBody}>
-                  <div className={styles.detailGrid}>
-                    {[
-                      ['Drug Name', viewingDispatch._drugName || '—'],
-                      ['Dispatch Date', formatServerDate(viewingDispatch.dispatchDate)],
-                      ['Dispatched By', viewingDispatch._dispatchedBy || '—'],
-                      ['Dispatched To', viewingDispatch._dispatchedTo || '—'],
-                      ['Qty Dispatched', viewingDispatch._qtyDispatched != null ? String(Number(viewingDispatch._qtyDispatched)) : '—'],
-                      ['Status', viewingDispatch.dispatchStatus],
-                    ].map(([label, value]) => (
-                      <div key={String(label)} className={styles.detailRow}>
-                        <span className={styles.detailLabel}>{label}</span>
-                        <span className={styles.detailValue}>{String(value)}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <DetailsTable
+                    rows={[
+                      { label: 'Drug Name', value: viewingDispatch._drugName || '—' },
+                      { label: 'Dispatch Date', value: formatServerDate(viewingDispatch.dispatchDate) },
+                      { label: 'Dispatched By', value: viewingDispatch._dispatchedBy || '—' },
+                      { label: 'Dispatched To', value: viewingDispatch._dispatchedTo || '—' },
+                      { label: 'Qty Dispatched', value: viewingDispatch._qtyDispatched != null ? String(Number(viewingDispatch._qtyDispatched)) : '—' },
+                      { label: 'Status', value: viewingDispatch.dispatchStatus },
+                    ]}
+                  />
                   {(viewingDispatch.items || []).length > 0 && (
                     <div style={{ marginTop: 14 }}>
                       <label className={styles.detailSectionLabel}>Items</label>
@@ -816,7 +908,7 @@ export default function PurchasedDrugsPage() {
                         withSearch={false}
                         withPagination={false}
                         withRowNumbers={false}
-                      />
+                              />
                     </div>
                   )}
                 </div>

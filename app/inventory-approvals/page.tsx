@@ -2,7 +2,7 @@
 import { useState, useMemo } from 'react';
 import { toast } from 'react-toastify';
 import { MdCheckCircle, MdClose, MdVisibility } from 'react-icons/md';
-import { SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn } from '@/components';
 import {
   useGetInventoryApprovalsQuery,
   useUpdateInventoryApprovalMutation,
@@ -157,24 +157,15 @@ export default function InventoryApprovalsPage() {
               <button className={styles.modalCloseBtn} onClick={closeView}><MdClose /></button>
             </div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>
-                {[
-                  ['Requested By', viewing.request?.requestedByUser
-                    ? `${viewing.request.requestedByUser.firstName || ''} ${viewing.request.requestedByUser.fatherName || ''}`.trim()
-                    : viewing.requestId?.slice(0, 8) || '-'],
-                  ['Approved By', viewing.approvedByUser
-                    ? `${viewing.approvedByUser.firstName || ''} ${viewing.approvedByUser.fatherName || ''}`.trim()
-                    : viewing.approvedBy?.slice(0, 8) || '-'],
-                  ['Status', viewing.status],
-                  ['Comment', viewing.comment || '-'],
-                  ['Approval Date', viewing.approvalDate ? new Date(viewing.approvalDate).toLocaleString() : '-'],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className={styles.detailRow}>
-                    <span className={styles.detailLabel}>{label}</span>
-                    <span className={styles.detailValue}>{String(value)}</span>
-                  </div>
-                ))}
-              </div>
+              <DetailsTable
+                rows={[
+                  { label: 'Requested By', value: viewing.request?.requestedByUser ? `${viewing.request.requestedByUser.firstName || ''} ${viewing.request.requestedByUser.fatherName || ''}`.trim() : viewing.requestId?.slice(0, 8) || '—' },
+                  { label: 'Approved By', value: viewing.approvedByUser ? `${viewing.approvedByUser.firstName || ''} ${viewing.approvedByUser.fatherName || ''}`.trim() : viewing.approvedBy?.slice(0, 8) || '—' },
+                  { label: 'Status', value: viewing.status },
+                  { label: 'Comment', value: viewing.comment || '—' },
+                  { label: 'Approval Date', value: viewing.approvalDate ? new Date(viewing.approvalDate).toLocaleString() : '—' },
+                ]}
+              />
               {(viewing.request?.items ?? []).length > 0 && (
                 <>
                   <h4 style={{ margin: '12px 0 6px', fontSize: 13, fontWeight: 700, color: 'var(--teal-dark)' }}>Items</h4>

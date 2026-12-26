@@ -2,11 +2,12 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import { MdAdd, MdDelete, MdSave, MdLocalShipping, MdCheckCircle, MdInventory, MdEdit, MdClose, MdSearch, MdPersonAdd, MdArrowUpward, MdArrowDownward, MdUnfoldMore, MdChevronLeft, MdChevronRight, MdVisibility, MdFullscreen, MdFullscreenExit } from 'react-icons/md';
-import { SmartTable, type SmartColumn, TextField } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn, TextField } from '@/components';
 import { formatServerDate } from '@/app/reports/reportUtils';
 import {
   useGetItemsQuery,
   useSaveItemPurchaseMutation,
+  useGetItemPurchasesQuery,
   useGetItemStocksQuery,
   useDeleteItemPurchaseItemMutation,
   useUpdateItemPurchaseItemMutation,
@@ -68,6 +69,7 @@ export default function PurchasedItemsPage() {
   const [tab, setTab] = useState<Tab>('register');
 
   const { data: items = [] } = useGetItemsQuery();
+  const { data: stockPurchases } = useGetItemPurchasesQuery();
   const { data: stocks = [] } = useGetItemStocksQuery();
   const visibleStocks = (stocks as ItemPurchaseItem[]).filter(s => s.qtyRemaining > 0);
   const { data: dispatched = [], isLoading: dispatchedLoading, error: dispatchedError } = useGetDispatchedItemsQuery();
@@ -361,6 +363,30 @@ export default function PurchasedItemsPage() {
     if (filled.some((it) => it.quantity < 1)) { toast.error('Quantity must be at least 1 for all rows'); return; }
     if (filled.some((it) => Number(it.purchasePrice ?? 0) <= 0)) { toast.error('Purchase price must be greater than 0'); return; }
     if (filled.some((it) => Number(it.salePrice ?? 0) <= 0)) { toast.error('Sale price must be greater than 0'); return; }
+
+    // Batch no must be unique for the same item + invoice; reuse is allowed on a different invoice.
+    const normalize = (value?: string | null) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const invoiceKey = normalize(invoiceNo);
+    const batchKey = (name: string, batch: string) => [invoiceKey, normalize(name), normalize(batch)].join('\u0000');
+    const existingBatches = new Set<string>();
+    for (const purchase of stockPurchases?.data ?? []) {
+      if (normalize(purchase.invoiceNo) !== invoiceKey || purchase.status === 'REJECTED') continue;
+      for (const it of purchase.items ?? []) {
+        if (it.batchNo && String(it.batchNo).trim()) existingBatches.add(batchKey(it.itemName, it.batchNo));
+      }
+    }
+    const submittedBatches = new Set<string>();
+    for (const it of filled) {
+      const batch = String(it.batchNo ?? '').trim();
+      if (!batch) continue;
+      const key = batchKey(it.itemName, batch);
+      if (existingBatches.has(key) || submittedBatches.has(key)) {
+        toast.error(`Batch "${batch}" for "${it.itemName}" is already registered under invoice "${invoiceNo}". Use another batch number or a different invoice.`);
+        return;
+      }
+      submittedBatches.add(key);
+    }
+
     try {
       await savePurchase({
         invoiceNo,
@@ -380,7 +406,7 @@ export default function PurchasedItemsPage() {
         })),
       }).unwrap();
 
-      toast.success('Purchase saved successfully!');
+      toast.success('Purchase saved. Pending approval before it appears in stock.');
 
       setInvoiceNo('');
       setSupplierId(undefined);
@@ -732,6 +758,7 @@ export default function PurchasedItemsPage() {
                 <table className={styles.itemsTable}>
                   <thead>
                     <tr>
+                      <th className={styles.tdNum}>#</th>
                       <th className={styles.checkCol}>
                         <input type="checkbox" checked={selectedStockIds.size === filteredStocks.length && filteredStocks.length > 0}
                           onChange={toggleSelectAll} />
@@ -739,16 +766,18 @@ export default function PurchasedItemsPage() {
                       <th className={styles.thSortable} onClick={() => toggleStockSort('label')}><span className={styles.thInner}><span>Item Name</span>{stockSortKey === 'label' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
                       <th className={styles.thSortable} onClick={() => toggleStockSort('batchNo')}><span className={styles.thInner}><span>Batch No</span>{stockSortKey === 'batchNo' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
                       <th className={styles.thSortable} onClick={() => toggleStockSort('expiryDate')}><span className={styles.thInner}><span>Expiry</span>{stockSortKey === 'expiryDate' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
-                      <th className={styles.thSortable} onClick={() => toggleStockSort('quantity')}><span className={styles.thInner}><span>Qty</span>{stockSortKey === 'quantity' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
+                      <th className={styles.thSortable} onClick={() => toggleStockSort('quantity')}><span className={styles.thInner}><span>Qty Purchased</span>{stockSortKey === 'quantity' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
+                      <th className={styles.thSortable} onClick={() => toggleStockSort('qtyRemaining')}><span className={styles.thInner}><span>Qty Remaining</span>{stockSortKey === 'qtyRemaining' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
                       <th className={styles.thSortable} onClick={() => toggleStockSort('purchasePrice')}><span className={styles.thInner}><span>Purchase Price</span>{stockSortKey === 'purchasePrice' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
                       <th className={styles.thSortable} onClick={() => toggleStockSort('salePrice')}><span className={styles.thInner}><span>Sale Price</span>{stockSortKey === 'salePrice' ? (stockSortDir === 'asc' ? <MdArrowUpward className={styles.sortIcon} /> : <MdArrowDownward className={styles.sortIcon} />) : <MdUnfoldMore className={styles.sortIcon} />}</span></th>
-                      <th><span className={styles.thInner}><span>Total Price</span></span></th>
+                      <th><span className={styles.thInner}><span>Stock Value (Cost)</span></span></th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {paginatedStocks.map((s, i) => (
                       <tr key={s.id ?? i} className={`${selectedStockIds.has(s.id) ? styles.rowSelected : ''}`}>
+                        <td className={styles.tdNum}>{(stockPage - 1) * stockPerPage + i + 1}</td>
                         <td className={styles.checkCol}>
                           <input type="checkbox" checked={selectedStockIds.has(s.id)} onChange={() => toggleStockSelect(s.id)} />
                         </td>
@@ -758,9 +787,10 @@ export default function PurchasedItemsPage() {
                             <td><input type="text" value={editStockForm.batchNo} onChange={(e) => setEditStockForm(p => ({ ...p, batchNo: e.target.value }))} /></td>
                             <td><input type="date" value={editStockForm.expiryDate} onChange={(e) => setEditStockForm(p => ({ ...p, expiryDate: e.target.value }))} /></td>
                             <td><input type="number" value={String(editStockForm.quantity)} onChange={(e) => setEditStockForm(p => ({ ...p, quantity: e.target.value }))} /></td>
+                            <td>{s.qtyRemaining}</td>
                             <td><input type="number" step="0.01" value={String(editStockForm.purchasePrice)} onChange={(e) => setEditStockForm(p => ({ ...p, purchasePrice: e.target.value }))} /></td>
                             <td><input type="number" step="0.01" value={String(editStockForm.salePrice)} onChange={(e) => setEditStockForm(p => ({ ...p, salePrice: e.target.value }))} /></td>
-                            <td>{(Number(editStockForm.purchasePrice) * Number(editStockForm.quantity)).toFixed(2)}</td>
+                            <td>{(Number(editStockForm.purchasePrice) * Number(s.qtyRemaining ?? 0)).toFixed(2)}</td>
                             <td>
                               <span className={styles.actionBtns}>
                                 <button className={styles.editSaveBtn} onClick={() => saveEditStock(s)} title="Save"><MdSave /></button>
@@ -773,9 +803,10 @@ export default function PurchasedItemsPage() {
                             <td>{s.batchNo || '—'}</td>
                             <td>{s.expiryDate ? new Date(s.expiryDate).toLocaleDateString() : '—'}</td>
                             <td>{s.quantity}</td>
+                            <td>{s.qtyRemaining}</td>
                             <td>{Number(s.purchasePrice ?? 0).toFixed(2)}</td>
                             <td>{Number(s.salePrice ?? 0).toFixed(2)}</td>
-                            <td>{(Number(s.purchasePrice ?? 0) * Number(s.quantity ?? 0)).toFixed(2)}</td>
+                            <td>{(Number(s.purchasePrice ?? 0) * Number(s.qtyRemaining ?? 0)).toFixed(2)}</td>
                             <td>
                               <span className={styles.actionBtns}>
                                 <button className={styles.actionEdit} onClick={() => openEditStock(s)} title="Edit"><MdEdit /></button>
@@ -816,7 +847,7 @@ export default function PurchasedItemsPage() {
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
                     <div style={{ background: '#1a73e8', color: '#fff', padding: '8px 24px', borderRadius: 6, fontWeight: 700, fontSize: 15, letterSpacing: 0.5 }}>
-                      Grand Total Purchased: {stocks.reduce((s, it) => s + Number(it.quantity ?? 0), 0)} items | {stocks.reduce((s, it) => s + Number(it.purchasePrice ?? 0) * Number(it.quantity ?? 0), 0).toFixed(2)}
+                      Items: {sortedFilteredStocks.length} | Total Qty Remaining: {sortedFilteredStocks.reduce((s, it) => s + Number(it.qtyRemaining ?? 0), 0)} | Total Stock Cost: {sortedFilteredStocks.reduce((s, it) => s + Number(it.purchasePrice ?? 0) * Number(it.qtyRemaining ?? 0), 0).toFixed(2)} | Total Sale Value: {sortedFilteredStocks.reduce((s, it) => s + Number(it.salePrice ?? 0) * Number(it.qtyRemaining ?? 0), 0).toFixed(2)}
                     </div>
                   </div>
                 </>
@@ -940,19 +971,14 @@ export default function PurchasedItemsPage() {
                   </div>
                 </div>
                 <div className={styles.modalBody}>
-                  <div className={styles.detailGrid}>
-                    {[
-                      ['Dispatch Date', formatServerDate(viewingDispatch.dispatchDate)],
-                      ['Dispatched By', viewingDispatch._dispatchedBy || '—'],
-                      ['Dispatched To', viewingDispatch._dispatchedTo || '—'],
-                      ['Status', viewingDispatch.dispatchStatus],
-                    ].map(([label, value]) => (
-                      <div key={String(label)} className={styles.detailRow}>
-                        <span className={styles.detailLabel}>{label}</span>
-                        <span className={styles.detailValue}>{String(value)}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <DetailsTable
+                    rows={[
+                      { label: 'Dispatch Date', value: formatServerDate(viewingDispatch.dispatchDate) },
+                      { label: 'Dispatched By', value: viewingDispatch._dispatchedBy || '—' },
+                      { label: 'Dispatched To', value: viewingDispatch._dispatchedTo || '—' },
+                      { label: 'Status', value: viewingDispatch.dispatchStatus },
+                    ]}
+                  />
                   {(viewingDispatch.items || []).length > 0 && (
                     <div style={{ marginTop: 14 }}>
                       <label className={styles.detailSectionLabel}>Items</label>

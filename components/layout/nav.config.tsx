@@ -30,6 +30,7 @@ export type MenuKey =
   | 'drugMaster'
   | 'itemMaster'
   | 'purchasedDrugs'
+  | 'purchaseApprovals'
   | 'purchasedItems'
   | 'dispatchConfirmation'
   | 'itemDispatchConfirmation'
@@ -89,6 +90,7 @@ export const MENU_ROLES: Record<MenuKey, Role[]> = {
   drugMaster: [ROLE.inventoryOfficer],
   itemMaster: [ROLE.inventoryOfficer],
   purchasedDrugs: [ROLE.inventoryOfficer],
+  purchaseApprovals: [ROLE.inventoryOfficer],
   purchasedItems: [ROLE.inventoryOfficer],
   dispatchConfirmation: [ROLE.pharmacist],
   itemDispatchConfirmation: [ROLE.pharmacist],
@@ -149,7 +151,8 @@ export const navItems: NavItem[] = [
       { key: 'itemMaster', label: 'Item Master', href: '/medicine/item-master', icon: <MdAdd /> },
       { key: 'purchasedDrugs', label: 'Purchased Drugs', href: '/medicine/purchased-drugs', icon: <MdShoppingCart /> },
       { key: 'purchasedItems', label: 'Purchased Items', href: '/medicine/purchased-items', icon: <MdShoppingCart /> },
-      { key: 'dispatchConfirmation', label: 'Dispatch Confirmation', href: '/medicine/dispatch-confirmation', icon: <MdCheckCircle /> },
+      { key: 'purchaseApprovals', label: 'Purchase Approvals', href: '/medicine/purchase-approvals', icon: <MdCheckCircle /> },
+      { key: 'dispatchConfirmation', label: 'Drug Dispatch Confirmation', href: '/medicine/dispatch-confirmation', icon: <MdCheckCircle /> },
       { key: 'itemDispatchConfirmation', label: 'Item Dispatch Confirmation', href: '/medicine/item-dispatch-confirmation', icon: <MdCheckCircle /> },
       { key: 'lowStock', label: 'Low Stock', href: '/medicine/low-stock', icon: <MdWarning /> },
       { key: 'expiryAlert', label: 'Expiry Alert', href: '/medicine/expiry-alert', icon: <MdWarning /> },

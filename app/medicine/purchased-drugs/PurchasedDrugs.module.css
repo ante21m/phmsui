@@ -76,10 +76,6 @@ min-height: 38px; }
   box-shadow: var(--shadow-sm);
   min-height: 300px;
 }
-.tabContent:has(.registerTable) {
-  padding: 12px 0;
-}
-
 /* Form Header */
 .formHeader {
   display: flex;
@@ -128,31 +124,6 @@ min-height: 38px; }
 .page select:hover {
   background: white;
 }
-
-/* Keep register form cells white on hover — prevents SmartTable tr:hover (#e8f5e9) from showing through Mantine wrapper divs */
-.registerTable tbody tr:hover td {
-  background: white;
-}
-.registerTable thead th {
-  background: white;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-.registerTable tbody td {
-  padding-left: 6px;
-  padding-right: 6px;
-}
-.registerTable thead th:last-child,
-.registerTable tbody td:last-child {
-  text-align: right;
-}
-.registerTable tbody td:last-child .rowDeleteBtn {
-  margin-left: auto;
-}
-
-
-
-.drugCell { min-width: 260px; position: relative; }
 
 .totalCell {
   font-weight: 600;
@@ -399,6 +370,67 @@ min-height: 38px; }
 .editSaveBtn { background: var(--teal-primary); color: white; }
 .editCancelBtn { background: var(--gray-300); color: var(--gray-700); }
 
+.stockSummary {
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.stockSummary > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+  font-size: 12px;
+}
+
+.stockSummary span { color: #6b7280; }
+.stockSummary strong { color: #1f2937; font-variant-numeric: tabular-nums; }
+
+.stockDetails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.stockDetailRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 150px) minmax(0, 1fr);
+  align-items: center;
+  min-height: 42px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.stockDetailLabel,
+.stockDetailValue {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.stockDetailLabel {
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 700;
+}
+
+.stockDetailValue {
+  color: #1f2937;
+  font-weight: 600;
+}
+
 .checkCol { width: 36px; text-align: center; }
 .checkCol input { width: 16px; height: 16px; cursor: pointer; }
 .rowSelected { background: #e0f2f1 !important; }
@@ -444,6 +476,7 @@ min-height: 38px; }
 .clearSearchBtn:hover { background: var(--gray-300); }
 .searchOption {
   padding: 8px 10px; cursor: pointer; font-size: 13px;
+  white-space: normal; line-height: 1.4; overflow-wrap: anywhere;
   transition: background 0.1s;
 }
 .searchOption:hover { background: #e0f2f1; }
@@ -549,3 +582,8 @@ min-height: 38px; }
 .dispatchQtyWrap { display: flex; flex-direction: column; gap: 2px; }
 .dispatchQtyWrap input { width: 100%; box-sizing: border-box; }
 .dispatchQtyMsg { font-size: 10.5px; color: #d32f2f; font-weight: 600; line-height: 1.2; }
+
+@media (max-width: 700px) {
+  .stockDetails { grid-template-columns: 1fr; }
+  .stockDetailRow { grid-template-columns: minmax(115px, 140px) minmax(0, 1fr); }
+}

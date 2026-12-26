@@ -8,7 +8,7 @@ import {
   DrugSaleItem,
   ItemSaleItem,
 } from '@/store/services/drugApi';
-import { exportPdf, printTable, formatServerDate } from '@/app/reports/reportUtils';
+import { exportPdf, printTable, formatMoney, formatServerDate } from '@/app/reports/reportUtils';
 import styles from './SoldDrugs.module.css';
 
 export default function SoldDrugsPage() {
@@ -91,11 +91,11 @@ export default function SoldDrugsPage() {
       { accessor: 'quantity', header: 'Qty Sold', textAlign: 'right', sortable: true },
       {
         accessor: 'unitPrice', header: 'Unit Price', textAlign: 'right', sortable: true,
-        render: (row) => row.unitPrice.toFixed(2),
+        render: (row) => formatMoney(row.unitPrice),
       },
       {
         accessor: 'totalPrice', header: 'Total', textAlign: 'right', sortable: true,
-        render: (row) => row.totalPrice.toFixed(2),
+        render: (row) => formatMoney(row.totalPrice),
       },
       { accessor: 'paymentMethod', header: 'Payment', textAlign: 'right', sortable: true },
       {
@@ -110,7 +110,6 @@ export default function SoldDrugsPage() {
     []
   );
 
-  const totalQty = useMemo(() => rows.reduce((s, r) => s + r.quantity, 0), [rows]);
   const totalAmt = useMemo(() => rows.reduce((s, r) => s + r.totalPrice, 0), [rows]);
 
   return (
@@ -132,7 +131,7 @@ export default function SoldDrugsPage() {
             const headers = ['Customer', 'Item Name', 'Type', 'Qty Sold', 'Unit Price', 'Total', 'Payment', 'Sold By', 'Sold Date'];
             const data = rows.map((r) => [
               r.fullName, r.itemName, r._type, r.quantity,
-              r.unitPrice.toFixed(2), r.totalPrice.toFixed(2), r.paymentMethod,
+              formatMoney(r.unitPrice), formatMoney(r.totalPrice), r.paymentMethod,
               r.pharmacist ? `${r.pharmacist.firstName || ''} ${r.pharmacist.lastName || ''}`.trim() || r.pharmacist.id : '',
               formatServerDate(r.soldAt),
             ]);
@@ -142,7 +141,7 @@ export default function SoldDrugsPage() {
             const headers = ['Customer', 'Item Name', 'Type', 'Qty Sold', 'Unit Price', 'Total', 'Payment', 'Sold By', 'Sold Date'];
             const data = rows.map((r) => [
               r.fullName, r.itemName, r._type, r.quantity,
-              r.unitPrice.toFixed(2), r.totalPrice.toFixed(2), r.paymentMethod,
+              formatMoney(r.unitPrice), formatMoney(r.totalPrice), r.paymentMethod,
               r.pharmacist ? `${r.pharmacist.firstName || ''} ${r.pharmacist.lastName || ''}`.trim() || r.pharmacist.id : '',
               formatServerDate(r.soldAt),
             ]);
@@ -158,12 +157,12 @@ export default function SoldDrugsPage() {
         isLoading={isLoading}
         rowKey={(row) => row._rowKey}
         withSearch withPagination withRowNumbers
-        defaultPageSize={25} maxHeight={520}
+        defaultPageSize={25}
         classNames={{ pageHeader: styles.customPageHeader }}
       />
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
         <div style={{ background: '#1a73e8', color: '#fff', padding: '8px 24px', borderRadius: 6, fontWeight: 700, fontSize: 15, letterSpacing: 0.5 }}>
-          Grand Total Sold: {totalQty} items | {totalAmt.toFixed(2)}
+          Grand Total Sold: {formatMoney(totalAmt)} Birr
         </div>
       </div>
     </div>

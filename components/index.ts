@@ -1,5 +1,7 @@
 export { default as SmartTable } from './SmartTable';
 export type { SmartColumn } from './SmartTable';
+export { default as DetailsTable } from './DetailsTable';
+export type { DetailsTableRow } from './DetailsTable';
 export { default as Modal } from './Modal';
 export { default as ConfirmModal } from './ConfirmModal';
 export { default as TextField } from './TextField';

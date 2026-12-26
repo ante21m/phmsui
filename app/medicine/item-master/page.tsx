@@ -250,7 +250,7 @@ export default function ItemMasterPage() {
         isLoading={isLoading}
         rowKey={(row) => row.id}
         withSearch withPagination withRowNumbers
-        defaultPageSize={25} maxHeight={520}
+        defaultPageSize={25}
         headerAction={
           <button className={styles.addBtn} onClick={openAddForm}><MdAdd /> Add Item Master</button>
         }

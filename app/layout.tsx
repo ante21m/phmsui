@@ -45,8 +45,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <Provider store={store}>
           <MantineProvider>
-            <AppShell>{children}</AppShell>
             <ToastContainer position="top-right" autoClose={3000} />
+            <AppShell>{children}</AppShell>
           </MantineProvider>
         </Provider>
       </body>

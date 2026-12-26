@@ -60,8 +60,6 @@ export default function DrugSalesReturnsPage() {
       await createReturn({
         saleId: entry.sale.id,
         items: [{ dispatchDetailId: entry.item.dispatchDetailId, quantity: qty }],
-        salesDetail: entry.item.id ? String(entry.item.id) : undefined,
-        drugSale: entry.sale.id,
         returnReason: returnReason || undefined,
       }).unwrap();
       toast.success(`${entry.item.medicationName} returned successfully`);

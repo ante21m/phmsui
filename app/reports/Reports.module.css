@@ -98,3 +98,28 @@
 .totalsValue { color: var(--teal-primary); }
 
 .amount { text-align: right; }
+
+.reportError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.reportError button {
+  padding: 5px 10px;
+  border: 1px solid #fca5a5;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: #991b1b;
+  font-weight: 600;
+}
+
+.reportError button:hover { background: #fee2e2; }

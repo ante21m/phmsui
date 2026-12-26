@@ -33,3 +33,5 @@
 .confirmYes { background: var(--red-btn); color: white; }
 .confirmNo { background: var(--gray-200); color: var(--gray-600); }
 .confirmYes:hover, .confirmNo:hover { opacity: 0.8; }
+
+

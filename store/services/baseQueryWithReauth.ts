@@ -12,6 +12,13 @@ const baseQuery = fetchBaseQuery({
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extraOptions) => {
   let result = await baseQuery(args, api, extraOptions);
   if (result.error && (result.error as FetchBaseQueryError).status === 401) {
+    const url = typeof args === 'string' ? args : args.url;
+    // Don't attempt token refresh for auth endpoints to avoid a refresh/retry loop
+    // (e.g. bad login credentials + a stale refreshToken in localStorage).
+    if (url.includes('/auth/login') || url.includes('/auth/refresh-token') || url.includes('/auth/register')) {
+      return result;
+    }
+
     const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
     if (refreshToken) {
       const refreshResult = await baseQuery(

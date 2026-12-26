@@ -2,7 +2,7 @@
 import { useState, useMemo } from 'react';
 import { toast } from 'react-toastify';
 import { MdAdd, MdEdit, MdDelete, MdClose, MdSave, MdVisibility, MdCheckCircle } from 'react-icons/md';
-import { SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn } from '@/components';
 import {
   useGetInventoryRequestsQuery,
   useCreateInventoryRequestMutation,
@@ -471,23 +471,18 @@ export default function InventoryRequestsPage() {
               <button className={styles.modalCloseBtn} onClick={() => setViewing(null)}><MdClose /></button>
             </div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>
-                {[
-                  ['ID', viewing.id],
-                  ['Purpose', viewing.purpose || '-'],
-                  ['Requested By', viewing.requestedByUser ? `${viewing.requestedByUser.firstName || ''} ${viewing.requestedByUser.lastName || ''}`.trim() : viewing.requestedBy],
-                  ['Department', viewing.departmentId || '-'],
-                  ['Warehouse', viewing.warehouseId || '-'],
-                  ['Status', viewing.status],
-                  ['Items', `${viewing.items.length} item(s)`],
-                  ['Created', viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '-'],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className={styles.detailRow}>
-                    <span className={styles.detailLabel}>{label}</span>
-                    <span className={styles.detailValue}>{String(value)}</span>
-                  </div>
-                ))}
-              </div>
+              <DetailsTable
+                rows={[
+                  { label: 'ID', value: viewing.id },
+                  { label: 'Purpose', value: viewing.purpose || '—' },
+                  { label: 'Requested By', value: viewing.requestedByUser ? `${viewing.requestedByUser.firstName || ''} ${viewing.requestedByUser.lastName || ''}`.trim() : viewing.requestedBy },
+                  { label: 'Department', value: viewing.departmentId || '—' },
+                  { label: 'Warehouse', value: viewing.warehouseId || '—' },
+                  { label: 'Status', value: viewing.status },
+                  { label: 'Items', value: `${viewing.items.length} item(s)` },
+                  { label: 'Created', value: viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '—' },
+                ]}
+              />
               {viewing.items.length > 0 && (
                 <SmartTable
                   columns={[

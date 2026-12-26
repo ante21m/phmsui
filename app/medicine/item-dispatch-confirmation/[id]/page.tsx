@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'react-toastify';
 import { MdCheckCircle, MdCancel, MdArrowBack } from 'react-icons/md';
-import { SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn } from '@/components';
 import { useGetDispatchedItemsQuery, useGetItemStocksQuery, useConfirmItemDispatchMutation, useRejectItemDispatchMutation, ItemDispatch, ItemDispatchItem, ItemPurchaseItem } from '@/store/services/drugApi';
 import styles from './Detail.module.css';
 
@@ -63,26 +63,14 @@ export default function ItemDispatchDetailPage() {
           <h3>Dispatch Details</h3>
         </div>
         <div className={styles.cardBody}>
-          <div className={styles.detailGrid}>
-            <div className={styles.detailRow}>
-              <span className={styles.detailLabel}>Dispatch Date:</span>
-              <span className={styles.detailValue}>{dispatch.dispatchDate ? new Date(dispatch.dispatchDate).toLocaleDateString() : '—'}</span>
-            </div>
-            <div className={styles.detailRow}>
-              <span className={styles.detailLabel}>Dispatched By:</span>
-              <span className={styles.detailValue}>{dispatch.dispatchedByUser ? `${dispatch.dispatchedByUser.firstName} ${dispatch.dispatchedByUser.fatherName}` : dispatch.dispatchedBy || '—'}</span>
-            </div>
-            <div className={styles.detailRow}>
-              <span className={styles.detailLabel}>Dispatched To:</span>
-              <span className={styles.detailValue}>{dispatch.dispatchedToUser ? `${dispatch.dispatchedToUser.firstName} ${dispatch.dispatchedToUser.fatherName}` : dispatch.dispatchedTo || '—'}</span>
-            </div>
-            <div className={styles.detailRow}>
-              <span className={styles.detailLabel}>Status:</span>
-              <span className={`${styles.statusBadge} ${dispatch.dispatchStatus === 'Confirmed' ? styles.statusConfirmed : dispatch.dispatchStatus === 'Rejected' ? styles.statusRejected : styles.statusPending}`}>
-                {dispatch.dispatchStatus}
-              </span>
-            </div>
-          </div>
+          <DetailsTable
+            rows={[
+              { label: 'Dispatch Date', value: dispatch.dispatchDate ? new Date(dispatch.dispatchDate).toLocaleDateString() : '—' },
+              { label: 'Dispatched By', value: dispatch.dispatchedByUser ? `${dispatch.dispatchedByUser.firstName} ${dispatch.dispatchedByUser.fatherName}` : (dispatch.dispatchedBy || '—') },
+              { label: 'Dispatched To', value: dispatch.dispatchedToUser ? `${dispatch.dispatchedToUser.firstName} ${dispatch.dispatchedToUser.fatherName}` : (dispatch.dispatchedTo || '—') },
+              { label: 'Status', value: <span className={`${styles.statusBadge} ${dispatch.dispatchStatus === 'Confirmed' ? styles.statusConfirmed : dispatch.dispatchStatus === 'Rejected' ? styles.statusRejected : styles.statusPending}`}>{dispatch.dispatchStatus}</span> },
+            ]}
+          />
 
           <SmartTable
             data={enrichedItems}

@@ -3,7 +3,7 @@ import { useState, useMemo } from 'react';
 import { toast } from 'react-toastify';
 import { useSelector, useDispatch } from 'react-redux';
 import { MdClose, MdSave, MdOutbound, MdDownload } from 'react-icons/md';
-import { SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn } from '@/components';
 import {
   useCreatePharmacyRequestMutation,
   useSubmitPharmacyRequestMutation,
@@ -136,7 +136,7 @@ export default function PharmacyRequestsPage() {
 
       {subTab === 'available' ? (
         <>{selectedAvailable.size > 0 && (<div className={styles.selectionBar}><span className={styles.selectionCount}>{selectedAvailable.size} selected</span><button className={styles.addSelectedBtn} onClick={addSelected}>Add Selected</button></div>)}
-          <SmartTable title="" data={positiveStock} columns={availColumns} isLoading={isLoading} rowKey={(row) => row.id} withSearch withPagination withRowNumbers defaultPageSize={10} maxHeight={520} searchPlaceholder="Search..." classNames={{ pageHeader: styles.pageHeader }} emptyMessage="No items available." /></>
+          <SmartTable title="" data={positiveStock} columns={availColumns} isLoading={isLoading} rowKey={(row) => row.id} withSearch withPagination withRowNumbers defaultPageSize={10} searchPlaceholder="Search..." classNames={{ pageHeader: styles.pageHeader }} emptyMessage="No items available." /></>
       ) : cart.items.length === 0 ? (
         <div className={styles.emptyState}>No items selected. Switch to the Available items tab to add items.</div>
       ) : (
@@ -148,7 +148,7 @@ export default function PharmacyRequestsPage() {
           <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}><h3>Request Details</h3><button className={styles.modalCloseBtn} onClick={() => setViewing(null)}><MdClose /></button></div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>{[['Request No', viewing.requestNo], ['Status', viewing.status], ['Department', viewing.department?.name || viewing.departmentId || '-'], ['Store', viewing.store?.name || viewing.storeId || '-'], ['Created', viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '-'], ['Items', `${viewing.items.length} item(s)`]].map(([l, v]) => (<div key={String(l)} className={styles.detailRow}><span className={styles.detailLabel}>{l}</span><span className={styles.detailValue}>{String(v)}</span></div>))}</div>
+              <DetailsTable rows={[{ label: 'Request No', value: viewing.requestNo }, { label: 'Status', value: viewing.status }, { label: 'Department', value: viewing.department?.name || viewing.departmentId || '—' }, { label: 'Store', value: viewing.store?.name || viewing.storeId || '—' }, { label: 'Created', value: viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '—' }, { label: 'Items', value: `${viewing.items.length} item(s)` }]} />
               {viewing.items.length > 0 && (<SmartTable columns={[{ header: 'Drug', render: (r: any) => r.drug?.genericName || r.drugMasterId }, { accessor: (r: any) => r.requestedQty, header: 'Requested Qty' }, { header: 'Approved', render: (r: any) => r.approvedQty ?? '-' }, { header: 'Issued', render: (r: any) => r.issuedQty ?? '-' }, { header: 'Received', render: (r: any) => r.receivedQty ?? '-' }]} data={viewing.items} rowKey={(r: any) => r.id || r.drugMasterId} />)}
             </div>
             <div className={styles.modalFooter}><button className={styles.cancelBtn} onClick={() => setViewing(null)}><MdClose /> Close</button></div>
@@ -161,7 +161,7 @@ export default function PharmacyRequestsPage() {
           <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}><h3>Issue Request</h3><button className={styles.modalCloseBtn} onClick={closeIssue}><MdClose /></button></div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>{[['Department', issuing.department?.name || issuing.departmentId || '-'], ['Store', issuing.store?.name || issuing.storeId || '-'], ['Current Status', issuing.status]].map(([l, v]) => (<div key={String(l)} className={styles.detailRow}><span className={styles.detailLabel}>{l}</span><span className={styles.detailValue}>{String(v)}</span></div>))}</div>
+              <DetailsTable rows={[{ label: 'Department', value: issuing.department?.name || issuing.departmentId || '—' }, { label: 'Store', value: issuing.store?.name || issuing.storeId || '—' }, { label: 'Current Status', value: issuing.status }]} />
               <div style={{ marginTop: 14 }}><label className={styles.approveLabel}>Items — Issued Quantity</label>
                 <table className={styles.itemsTable}><thead><tr><th>Drug</th><th style={{ width: 80 }}>Requested</th><th style={{ width: 80 }}>Approved</th><th style={{ width: 100 }}>Issued Qty</th></tr></thead><tbody>{issuing.items.map(item => (<tr key={item.id || item.drugMasterId}><td>{item.drug?.genericName || item.drugMasterId}</td><td style={{ textAlign: 'center' }}>{item.requestedQty}</td><td style={{ textAlign: 'center' }}>{item.approvedQty ?? '-'}</td><td><input className={styles.approveQtyInput} type="number" min={0} value={item.id != null ? issueItems[item.id] ?? item.approvedQty ?? item.requestedQty : item.requestedQty} onChange={e => { if (item.id == null) return; setIssueItems(prev => ({ ...prev, [item.id!]: e.target.value })); }} disabled={item.id == null} /></td></tr>))}</tbody></table>
               </div>
@@ -176,7 +176,7 @@ export default function PharmacyRequestsPage() {
           <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}><h3>Receive Request</h3><button className={styles.modalCloseBtn} onClick={closeReceive}><MdClose /></button></div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>{[['Department', receiving.department?.name || receiving.departmentId || '-'], ['Store', receiving.store?.name || receiving.storeId || '-'], ['Current Status', receiving.status]].map(([l, v]) => (<div key={String(l)} className={styles.detailRow}><span className={styles.detailLabel}>{l}</span><span className={styles.detailValue}>{String(v)}</span></div>))}</div>
+              <DetailsTable rows={[{ label: 'Department', value: receiving.department?.name || receiving.departmentId || '—' }, { label: 'Store', value: receiving.store?.name || receiving.storeId || '—' }, { label: 'Current Status', value: receiving.status }]} />
               <div style={{ marginTop: 14 }}><label className={styles.approveLabel}>Items — Received Quantity</label>
                 <table className={styles.itemsTable}><thead><tr><th>Drug</th><th style={{ width: 80 }}>Requested</th><th style={{ width: 80 }}>Approved</th><th style={{ width: 80 }}>Issued</th><th style={{ width: 100 }}>Received Qty</th></tr></thead><tbody>{receiving.items.map(item => (<tr key={item.id || item.drugMasterId}><td>{item.drug?.genericName || item.drugMasterId}</td><td style={{ textAlign: 'center' }}>{item.requestedQty}</td><td style={{ textAlign: 'center' }}>{item.approvedQty ?? '-'}</td><td style={{ textAlign: 'center' }}>{item.issuedQty ?? '-'}</td><td><input className={styles.approveQtyInput} type="number" min={0} value={item.id != null ? receiveItems[item.id] ?? item.issuedQty ?? item.approvedQty ?? item.requestedQty : item.requestedQty} onChange={e => { if (item.id == null) return; setReceiveItems(prev => ({ ...prev, [item.id!]: e.target.value })); }} disabled={item.id == null} /></td></tr>))}</tbody></table>
               </div>

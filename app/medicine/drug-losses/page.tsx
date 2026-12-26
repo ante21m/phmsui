@@ -2,7 +2,7 @@
 import { useState, useMemo } from 'react';
 import { toast } from 'react-toastify';
 import { MdAdd, MdSend, MdDelete, MdEdit, MdCheckCircle, MdBlock } from 'react-icons/md';
-import { EntityForm, type FieldConfig, SmartTable, type SmartColumn, Modal } from '@/components';
+import { DetailsTable, EntityForm, type FieldConfig, SmartTable, type SmartColumn, Modal } from '@/components';
 import {
   useGetDrugLossesQuery,
   useGetDrugsQuery,
@@ -230,26 +230,16 @@ export default function DrugLossesPage() {
       <Modal open={!!viewing} title="Drug Loss Details" onClose={() => setViewing(null)} maxWidth="500px">
         {viewing && (
           <div className={styles.modalBody}>
-            <div className={styles.detailGrid}>
-              {[
-                ['Drug', viewing.drug?.genericName || '—'],
-                ['Quantity Lost', viewing.quantity],
-                ['Reason', viewing.reason],
-                ['Loss Date', formatServerDate(viewing.lossDate)],
-                ['Status', viewing.status],
-              ].map(([label, value]) => (
-                <div key={String(label)} className={styles.detailRow}>
-                  <span className={styles.detailLabel}>{label}</span>
-                  <span className={styles.detailValue}>{value}</span>
-                </div>
-              ))}
-              {viewing.rejectionReason && (
-                <div className={styles.detailRow}>
-                  <span className={styles.detailLabel}>Rejection Reason</span>
-                  <span className={styles.detailValue} style={{ color: '#d32f2f' }}>{viewing.rejectionReason}</span>
-                </div>
-              )}
-            </div>
+            <DetailsTable
+              rows={[
+                { label: 'Drug', value: viewing.drug?.genericName || '—' },
+                { label: 'Quantity Lost', value: viewing.quantity },
+                { label: 'Reason', value: viewing.reason },
+                { label: 'Loss Date', value: formatServerDate(viewing.lossDate) },
+                { label: 'Status', value: viewing.status },
+                ...(viewing.rejectionReason ? [{ label: 'Rejection Reason', value: <span style={{ color: '#d32f2f' }}>{viewing.rejectionReason}</span> }] : []),
+              ]}
+            />
           </div>
         )}
       </Modal>

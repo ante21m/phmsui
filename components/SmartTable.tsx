@@ -1,8 +1,46 @@
 'use client';
-import { useState, useMemo, useEffect, ReactNode } from 'react';
+import { Fragment, useState, useMemo, useEffect, ReactNode } from 'react';
 import { ScrollArea } from '@mantine/core';
 import { MdSearch, MdArrowUpward, MdArrowDownward, MdUnfoldMore, MdChevronLeft, MdChevronRight } from 'react-icons/md';
 import styles from './SmartTable.module.css';
+import DetailsTable from './DetailsTable';
+
+function formatExpandedValue(value: unknown): string {
+  if (value == null || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (value instanceof Date) return value.toLocaleString();
+  if (Array.isArray(value)) return `${value.length} item${value.length === 1 ? '' : 's'}`;
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const displayKey = ['name', 'genericName', 'label', 'code', 'invoiceNo', 'requestNo', 'username', 'title']
+      .find((key) => record[key] != null && typeof record[key] !== 'object');
+    return displayKey ? formatExpandedValue(record[displayKey]) : 'Details available';
+  }
+  return String(value);
+}
+
+function renderDefaultExpandedRow<T>(row: T): ReactNode {
+  if (!row || typeof row !== 'object') {
+    return <DetailsTable rows={[{ label: 'Details', value: 'No additional details.' }]} />;
+  }
+
+  const record = row as Record<string, unknown>;
+  const details = Object.entries(record)
+    .filter(([key, value]) => {
+      if (/^(id|createdBy|updatedBy)$|Id$/i.test(key) || key.startsWith('_') || /password|token|secret/i.test(key) || typeof value === 'function') return false;
+      // Hide raw user IDs when the resolved user object is already shown (e.g. dispatchedBy / dispatchedByUser)
+      if (typeof value === 'string' && record[`${key}User`] != null) return false;
+      return true;
+    });
+
+  const labelFor = (key: string) => key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^\w/, (letter) => letter.toUpperCase());
+
+  return <DetailsTable rows={details.map(([key, value]) => ({ label: labelFor(key), value: formatExpandedValue(value) }))} />;
+}
 
 export interface SmartColumn<T> {
   accessor?: keyof T | ((row: T) => ReactNode);
@@ -26,6 +64,8 @@ interface SmartTableProps<T> {
   rowKey: (row: T) => string | number;
   searchFilter?: (row: T, search: string) => boolean;
   onRowClick?: (row: T) => void;
+  /** Custom inline row detail panel. When omitted, simple row data is shown by default. */
+  expandedRowRender?: (row: T) => ReactNode;
   pageSizeOptions?: number[];
   defaultPageSize?: number;
   classNames?: {
@@ -35,10 +75,14 @@ interface SmartTableProps<T> {
     headerAction?: string;
     pagination?: string;
     paginationInfo?: string;
+    tableControls?: string;
+    tableWrap?: string;
   };
   title?: string;
   headerAction?: ReactNode;
   selectionBar?: ReactNode;
+  /** Custom table footer rows, rendered inside <tfoot>. */
+  footer?: ReactNode;
   /** Max height before table scrolls (sticky header) */
   maxHeight?: string | number;
   hideEntries?: boolean;
@@ -57,12 +101,14 @@ export default function SmartTable<T>({
   rowKey,
   searchFilter,
   onRowClick,
+  expandedRowRender,
   pageSizeOptions = [10, 25, 50, 100],
   defaultPageSize = 25,
   classNames,
   title,
   headerAction,
   selectionBar,
+  footer,
   maxHeight,
   hideEntries = false,
 }: SmartTableProps<T>) {
@@ -71,6 +117,17 @@ export default function SmartTable<T>({
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<keyof T | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [expandedKeys, setExpandedKeys] = useState<Set<string | number>>(new Set());
+
+  const toggleExpanded = (key: string | number) => {
+    setExpandedKeys((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const rowDetails = expandedRowRender ?? (onRowClick ? undefined : renderDefaultExpandedRow);
 
   const filtered = useMemo(() => {
     const arr = Array.isArray(data) ? data : [];
@@ -147,7 +204,7 @@ export default function SmartTable<T>({
             <th
               key={i}
               className={`${styles.th} ${col.sortable !== false && col.accessor && typeof col.accessor !== 'function' ? styles.thSortable : ''}`}
-              style={{ width: col.width, textAlign: col.textAlign || 'left' }}
+              style={{ width: col.width, minWidth: col.width, textAlign: col.textAlign || 'left' }}
               onClick={() => toggleSort(col)}
             >
               <span className={styles.thInner}>
@@ -176,37 +233,73 @@ export default function SmartTable<T>({
             </td>
           </tr>
         ) : (
-          paginated.map((row, idx) => (
-            <tr
-              key={rowKey(row)}
-              className={`${idx % 2 === 0 ? styles.rowEven : styles.rowOdd} ${onRowClick ? styles.rowClickable : ''}`}
-              onClick={() => onRowClick?.(row)}
-            >
-              {withRowNumbers && <td className={styles.tdNum}>{(page - 1) * perPage + idx + 1}</td>}
-              {columns.map((col, ci) => {
-                let value: ReactNode;
-                if (col.render) {
-                  value = col.render(row);
-                } else if (col.accessor && typeof col.accessor === 'function') {
-                  value = col.accessor(row);
-                } else if (col.accessor) {
-                  const v = row[col.accessor];
-                  value = v != null ? String(v) : '—';
-                }
-                if (typeof value === 'number' && !isFinite(value)) value = '—';
-                return (
-                  <td key={ci} style={{ textAlign: col.textAlign || 'left' }}>
-                    {value}
-                  </td>
-                );
-              })}
-            </tr>
-          ))
+          paginated.map((row, idx) => {
+            const key = rowKey(row);
+            const isExpanded = rowDetails ? expandedKeys.has(key) : false;
+            const clickable = Boolean(onRowClick || rowDetails);
+            return (
+              <Fragment key={key}>
+                <tr
+                  className={`${idx % 2 === 0 ? styles.rowEven : styles.rowOdd} ${clickable ? styles.rowClickable : ''} ${isExpanded ? styles.rowExpanded : ''}`}
+                  onClick={(event) => {
+                    if (rowDetails) {
+                      if (event.target instanceof Element && event.target.closest('button,input,select,textarea,a')) return;
+                      toggleExpanded(key);
+                    } else {
+                      onRowClick?.(row);
+                    }
+                  }}
+                  tabIndex={clickable ? 0 : undefined}
+                  onKeyDown={(event) => {
+                    if (!clickable || event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      if (rowDetails) toggleExpanded(key);
+                      else onRowClick?.(row);
+                    }
+                  }}
+                  aria-expanded={rowDetails ? isExpanded : undefined}
+                >
+                  {withRowNumbers && <td className={styles.tdNum}>{(page - 1) * perPage + idx + 1}</td>}
+                  {columns.map((col, ci) => {
+                    let value: ReactNode;
+                    if (col.render) {
+                      value = col.render(row);
+                    } else if (col.accessor && typeof col.accessor === 'function') {
+                      value = col.accessor(row);
+                    } else if (col.accessor) {
+                      const v = row[col.accessor];
+                      value = v != null ? String(v) : '—';
+                    }
+                    if (typeof value === 'number' && !isFinite(value)) value = '—';
+                    return (
+                      <td key={ci} style={{ textAlign: col.textAlign || 'left' }}>
+                        {value}
+                      </td>
+                    );
+                  })}
+                </tr>
+                {rowDetails && isExpanded && (
+                  <tr className={styles.expandedRow}>
+                    <td colSpan={columns.length + (withRowNumbers ? 1 : 0)} className={styles.expandedCell}>
+                      <div className={styles.expandedPanel}>{rowDetails(row)}</div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })
         )}
       </tbody>
     );
 
-    const table = <table className={styles.table}>{thead}{tbody}</table>;
+    const table = (
+      <table className={styles.table}>
+        {thead}
+        {tbody}
+        {footer != null ? <tfoot>{footer}</tfoot> : null}
+      </table>
+    );
 
     if (hasMaxHeight) {
       return (
@@ -227,7 +320,7 @@ export default function SmartTable<T>({
   }, [page, totalPages]);
 
   return (
-    <div className={classNames?.page}>
+    <div className={`${styles.wrap} ${classNames?.page || ''}`}>
       {title && (
         <div className={`${styles.pageHeader} ${classNames?.pageHeader || ''}`}>
           <h1 className={`${styles.pageTitle} ${classNames?.pageTitle || ''}`}>{title}</h1>
@@ -236,7 +329,7 @@ export default function SmartTable<T>({
       )}
 
       {(withSearch || withPagination) && (
-        <div className={styles.tableControls}>
+        <div className={`${styles.tableControls} ${classNames?.tableControls || ''}`}>
           {withPagination && !hideEntries && (
             <div className={styles.showEntries}>
               <label>Show</label>
@@ -267,7 +360,7 @@ export default function SmartTable<T>({
 
       {selectionBar && <div className={styles.selectionBarWrap}>{selectionBar}</div>}
 
-      <div className={styles.tableWrap}>
+      <div className={`${styles.tableWrap} ${classNames?.tableWrap || ''}`}>
         {renderTable(!!maxHeight, !!maxHeight)}
       </div>
 

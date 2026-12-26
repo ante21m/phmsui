@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { MdCheckCircle, MdOutbound, MdDownload, MdBlock, MdVisibility, MdClose, MdSearch } from 'react-icons/md';
-import { SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, SmartTable, type SmartColumn } from '@/components';
 import {
   useGetPharmacyRequestsQuery,
   useApprovePharmacyRequestMutation,
@@ -327,21 +327,16 @@ export default function PharmacyRequestConfirmationPage() {
               <button className={styles.modalCloseBtn} onClick={closeView}><MdClose /></button>
             </div>
             <div className={styles.modalBody}>
-              <div className={styles.detailGrid}>
-                {[
-                  ['Request No', viewing.requestNo],
-                  ['Status', viewing.status],
-                  ['Department', viewing.department?.name || viewing.departmentId || '-'],
-                  ['Store', viewing.store?.name || viewing.storeId || '-'],
-                  ['Requested By', viewing.requestedByUser ? `${viewing.requestedByUser.firstName || ''} ${viewing.requestedByUser.lastName || ''}`.trim() : viewing.requestedBy],
-                  ['Created', viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '-'],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className={styles.detailRow}>
-                    <span className={styles.detailLabel}>{label}</span>
-                    <span className={styles.detailValue}>{String(value)}</span>
-                  </div>
-                ))}
-              </div>
+              <DetailsTable
+                rows={[
+                  { label: 'Request No', value: viewing.requestNo },
+                  { label: 'Status', value: viewing.status },
+                  { label: 'Department', value: viewing.department?.name || viewing.departmentId || '—' },
+                  { label: 'Store', value: viewing.store?.name || viewing.storeId || '—' },
+                  { label: 'Requested By', value: viewing.requestedByUser ? `${viewing.requestedByUser.firstName || ''} ${viewing.requestedByUser.lastName || ''}`.trim() : viewing.requestedBy },
+                  { label: 'Created', value: viewing.createdAt ? new Date(viewing.createdAt).toLocaleString() : '—' },
+                ]}
+              />
 
               {viewing.items.length > 0 && (
                 <div style={{ marginTop: 14 }}>
