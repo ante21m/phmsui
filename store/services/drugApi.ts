@@ -84,11 +84,19 @@ export interface DrugPurchaseItem {
   drug?: DrugMaster;
 }
 
+export type PurchaseStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type DrugPurchaseStatus = PurchaseStatus;
+export type ItemPurchaseStatus = PurchaseStatus;
+
 export interface DrugPurchase {
   id: string;
   invoiceNo: string;
   supplierId: string | null;
   purchaseDate: string;
+  status?: DrugPurchaseStatus;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
   createdAt: string;
   items: DrugPurchaseItem[];
 }
@@ -188,6 +196,10 @@ export interface ItemPurchase {
   invoiceNo: string;
   supplierId: string | null;
   purchaseDate: string;
+  status?: ItemPurchaseStatus;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
   createdAt: string;
   items: ItemPurchaseItem[];
 }
@@ -655,9 +667,9 @@ export interface ProfitSummaryDrug {
 export interface ProfitSummaryItem {
   itemName: string;
   soldQuantity: number;
-  totalPurchaseCost: number;
+  totalPurchaseCost: number | null;
   totalSold: number;
-  netProfit: number;
+  netProfit: number | null;
 }
 
 export interface ProfitSummaryResponse {
@@ -762,7 +774,7 @@ export const drugApi = createApi({
       invalidatesTags: ['DrugPurchase', 'DrugStock'],
     }),
     getPurchases: builder.query<{ data: DrugPurchase[]; total: number }, void>({
-      query: () => '/drug-purchases?take=100',
+      query: () => '/drug-purchases?take=1000',
       providesTags: ['DrugPurchase'],
     }),
     getDrugStocks: builder.query<DrugPurchaseItem[], void>({
@@ -771,6 +783,8 @@ export const drugApi = createApi({
       transformResponse: (res: { data: DrugPurchase[]; total: number }) => {
         const items: DrugPurchaseItem[] = [];
         for (const p of res.data) {
+          // Only approved purchases count as available stock. (Legacy rows without status are treated as approved.)
+          if (p.status && p.status !== 'APPROVED') continue;
           for (const it of p.items) {
             items.push(it);
           }
@@ -781,6 +795,14 @@ export const drugApi = createApi({
     getPurchase: builder.query<DrugPurchase, string>({
       query: (id) => `/drug-purchases/${id}`,
       providesTags: ['DrugPurchase'],
+    }),
+    approveDrugPurchase: builder.mutation<DrugPurchase, string>({
+      query: (id) => ({ url: `/drug-purchases/${id}/approve`, method: 'POST' }),
+      invalidatesTags: ['DrugPurchase', 'DrugStock'],
+    }),
+    rejectDrugPurchase: builder.mutation<DrugPurchase, { id: string; reason?: string }>({
+      query: ({ id, reason }) => ({ url: `/drug-purchases/${id}/reject`, method: 'POST', body: { reason } }),
+      invalidatesTags: ['DrugPurchase'],
     }),
 
     // ─── Drug Dispatches ───
@@ -1001,7 +1023,7 @@ export const drugApi = createApi({
       invalidatesTags: ['ItemPurchase'],
     }),
     getItemPurchases: builder.query<{ data: ItemPurchase[]; total: number }, void>({
-      query: () => '/item-purchases?take=100',
+      query: () => '/item-purchases?take=1000',
       providesTags: ['ItemPurchase'],
     }),
     getItemStocks: builder.query<ItemPurchaseItem[], void>({
@@ -1010,12 +1032,22 @@ export const drugApi = createApi({
       transformResponse: (res: { data: ItemPurchase[]; total: number }) => {
         const items: ItemPurchaseItem[] = [];
         for (const p of res.data) {
+          // Only approved purchases count as available stock. Legacy rows without status stay approved.
+          if (p.status && p.status !== 'APPROVED') continue;
           for (const it of p.items) {
             items.push(it);
           }
         }
         return items;
       },
+    }),
+    approveItemPurchase: builder.mutation<ItemPurchase, string>({
+      query: (id) => ({ url: `/item-purchases/${id}/approve`, method: 'POST' }),
+      invalidatesTags: ['ItemPurchase'],
+    }),
+    rejectItemPurchase: builder.mutation<ItemPurchase, { id: string; reason?: string }>({
+      query: ({ id, reason }) => ({ url: `/item-purchases/${id}/reject`, method: 'POST', body: { reason } }),
+      invalidatesTags: ['ItemPurchase'],
     }),
     deleteItemPurchaseItem: builder.mutation<void, string>({
       query: (id) => ({ url: `/item-purchases/items/${id}`, method: 'DELETE' }),
@@ -1198,6 +1230,10 @@ export const {
   useGetPurchasesQuery,
   useGetDrugStocksQuery,
   useGetPurchaseQuery,
+  useApproveDrugPurchaseMutation,
+  useRejectDrugPurchaseMutation,
+  useApproveItemPurchaseMutation,
+  useRejectItemPurchaseMutation,
   useDispatchDrugMutation,
   useGetDispatchedDrugsQuery,
   useGetPendingDispatchQuery,

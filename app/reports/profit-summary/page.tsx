@@ -3,7 +3,8 @@ import { useMemo, useState, useCallback } from 'react';
 import { MdSearch, MdPictureAsPdf, MdPrint } from 'react-icons/md';
 import { SmartTable, type SmartColumn } from '@/components';
 import { useGetProfitSummaryReportQuery, ProfitSummaryDrug, ProfitSummaryItem, IncomeQueryParams } from '@/store/services/drugApi';
-import { exportPdf, printTable } from '../reportUtils';
+import { exportPdf, formatMoney, printTable } from '../reportUtils';
+import ReportError from '../ReportError';
 import styles from '../Reports.module.css';
 
 function defaultRange() {
@@ -39,7 +40,7 @@ export default function ProfitSummaryReport() {
   const [startDate, setStartDate] = useState(def.startDate);
   const [endDate, setEndDate] = useState(def.endDate);
   const [params, setParams] = useState<IncomeQueryParams>({ startDate: def.startDate, endDate: def.endDate });
-  const { data, isLoading } = useGetProfitSummaryReportQuery(params);
+  const { data, isLoading, isError, refetch } = useGetProfitSummaryReportQuery(params);
 
   const applyFilter = useCallback(() => {
     setParams({ startDate: startDate || undefined, endDate: endDate || undefined });
@@ -64,29 +65,29 @@ export default function ProfitSummaryReport() {
           }}>{row.type}</span>
         ),
       },
-      { accessor: 'soldQty', header: 'Sold Qty', sortable: true },
+      { accessor: 'soldQty', header: 'Sold Qty', sortable: true, textAlign: 'right' },
       {
         accessor: 'totalCost',
         header: 'Total Cost',
         sortable: true,
-        render: (row) => row.totalCost !== null ? row.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '—',
-        className: styles.amount,
+        textAlign: 'right',
+        render: (row) => row.totalCost !== null ? formatMoney(row.totalCost) : '—',
       },
       {
         accessor: 'totalSold',
         header: 'Total Sold',
         sortable: true,
-        render: (row) => row.totalSold.toLocaleString(undefined, { minimumFractionDigits: 2 }),
-        className: styles.amount,
+        textAlign: 'right',
+        render: (row) => formatMoney(row.totalSold),
       },
       {
         accessor: 'netProfit',
         header: 'Net Profit',
         sortable: true,
+        textAlign: 'right',
         render: (row) => row.netProfit !== null
-          ? <span style={{ color: row.netProfit >= 0 ? '#16a34a' : '#dc2626', fontWeight: 600 }}>{row.netProfit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+          ? <span style={{ color: row.netProfit >= 0 ? '#16a34a' : '#dc2626', fontWeight: 600 }}>{formatMoney(row.netProfit)}</span>
           : '—',
-        className: styles.amount,
       },
     ],
     []
@@ -97,7 +98,7 @@ export default function ProfitSummaryReport() {
     exportPdf(
       'Profit Summary — Drug & Item Breakdown',
       ['Name', 'Type', 'Sold Qty', 'Total Cost', 'Total Sold', 'Net Profit'],
-      items.map((r) => [r.name, r.type, r.soldQty, r.totalCost !== null ? r.totalCost : '—', r.totalSold, r.netProfit !== null ? r.netProfit : '—']),
+      items.map((r) => [r.name, r.type, r.soldQty.toLocaleString('en-US'), r.totalCost !== null ? formatMoney(r.totalCost) : '—', formatMoney(r.totalSold), r.netProfit !== null ? formatMoney(r.netProfit) : '—']),
       'profit-summary'
     );
   };
@@ -115,9 +116,10 @@ export default function ProfitSummaryReport() {
         <div className={styles.actionGroup}>
           <button className={styles.filterBtn} onClick={applyFilter} title="Search"><MdSearch /></button>
           <button className={`${styles.actionBtnInline} ${styles.actionBtnPdf}`} onClick={handlePdf} title="Export PDF"><MdPictureAsPdf /></button>
-          <button className={styles.actionBtnInline} onClick={() => printTable('Profit Summary — Drug & Item Breakdown', ['Name', 'Type', 'Sold Qty', 'Total Cost', 'Total Sold', 'Net Profit'], (data ? buildRows(data.drugs, data.items) : []).map(r => [r.name, r.type, r.soldQty, r.totalCost !== null ? r.totalCost.toFixed(2) : '—', r.totalSold.toFixed(2), r.netProfit !== null ? r.netProfit.toFixed(2) : '—']))} title="Print"><MdPrint /></button>
+          <button className={styles.actionBtnInline} onClick={() => printTable('Profit Summary — Drug & Item Breakdown', ['Name', 'Type', 'Sold Qty', 'Total Cost', 'Total Sold', 'Net Profit'], (data ? buildRows(data.drugs, data.items) : []).map(r => [r.name, r.type, r.soldQty.toLocaleString('en-US'), r.totalCost !== null ? formatMoney(r.totalCost) : '—', formatMoney(r.totalSold), r.netProfit !== null ? formatMoney(r.netProfit) : '—']))} title="Print"><MdPrint /></button>
         </div>
       </div>
+      {isError && <ReportError onRetry={refetch} />}
       <SmartTable
         title=""
         data={rows}
@@ -132,7 +134,7 @@ export default function ProfitSummaryReport() {
       {rows.length ? (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <div style={{ background: '#1a73e8', color: '#fff', padding: '10px 28px', borderRadius: 8, fontWeight: 700, fontSize: 17, letterSpacing: 0.5 }}>
-            Grand Total: Drug: {rows.filter(r => r.type === 'Drug').reduce((s, r) => s + (r.totalSold || 0), 0).toFixed(2)} | Item: {rows.filter(r => r.type === 'Item').reduce((s, r) => s + (r.totalSold || 0), 0).toFixed(2)} | Total: {rows.reduce((s, r) => s + (r.totalSold || 0), 0).toFixed(2)}
+            Grand Total Net Profit: Drug: {formatMoney(rows.filter(r => r.type === 'Drug').reduce((s, r) => s + (r.netProfit || 0), 0))} Birr | Total: {formatMoney(rows.reduce((s, r) => s + (r.netProfit || 0), 0))} Birr
           </div>
         </div>
       ) : null}

@@ -23,8 +23,9 @@ export default function LoginPage() {
       localStorage.setItem('refreshToken', tokens.refreshToken);
       toast.success('Login successful');
       router.push('/dashboard');
-    } catch {
-      toast.error('Login failed. Check credentials.');
+    } catch (err: any) {
+      const msg = err?.data?.message;
+      toast.error(typeof msg === 'string' ? msg : Array.isArray(msg) ? msg[0] : 'Login failed. Check credentials.');
     } finally {
       setLoading(false);
     }

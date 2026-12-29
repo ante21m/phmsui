@@ -31,7 +31,7 @@ export default function RequestHistoryPage() {
       <h2 className={styles.pageTitle}>Request History</h2>
       <SmartTable title="" data={completed} columns={columns} isLoading={isLoading}
         rowKey={(row) => row.id} withSearch withPagination withRowNumbers
-        defaultPageSize={25} maxHeight={600}
+        defaultPageSize={25}
         emptyMessage="No completed requests found." />
     </div>
   );

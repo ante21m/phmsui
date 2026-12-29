@@ -19,6 +19,14 @@ export function printPage() {
   window.print();
 }
 
+export function formatMoney(value: number | string | null | undefined): string {
+  const num = Number(value ?? 0);
+  return (Number.isFinite(num) ? num : 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function formatServerDate(iso: string | null | undefined): string {

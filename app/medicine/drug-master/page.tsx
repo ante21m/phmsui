@@ -2,7 +2,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { toast } from 'react-toastify';
 import { MdAdd, MdEdit, MdDelete, MdClose, MdSave, MdCheck, MdBlock } from 'react-icons/md';
-import { EntityForm, type FieldConfig, SmartTable, type SmartColumn } from '@/components';
+import { DetailsTable, EntityForm, type FieldConfig, SmartTable, type SmartColumn } from '@/components';
 import {
   useGetDrugsQuery,
   useAddDrugMutation,
@@ -125,6 +125,23 @@ export default function DrugMasterPage() {
     [deletingId, openEditForm]
   );
 
+  const renderDrugDetails = (drug: DrugMaster) => {
+    const details: Array<[string, string]> = [
+      ['Generic Name', drug.genericName || '—'],
+      ['Strength', drug.strength || '—'],
+      ['Dosage Form', drug.dosageForm || '—'],
+      ['Route', drug.route || '—'],
+      ['Unit of Measure', drug.unitOfMeasure || '—'],
+      ['Category', drug.category?.name || '—'],
+      ['Reorder Level', drug.reorderLevel == null ? '—' : String(drug.reorderLevel)],
+      ['Status', drug.active ? 'Active' : 'Inactive'],
+      ['Created', drug.createdAt ? new Date(drug.createdAt).toLocaleString() : '—'],
+      ['Last Updated', drug.updatedAt ? new Date(drug.updatedAt).toLocaleString() : '—'],
+    ];
+
+    return <DetailsTable rows={details.map(([label, value]) => ({ label, value }))} />;
+  };
+
   return (
     <div className={styles.page}>
       {formOpen && (
@@ -144,8 +161,9 @@ export default function DrugMasterPage() {
         columns={columns}
         isLoading={isLoading}
         rowKey={(row) => row.id}
+        expandedRowRender={renderDrugDetails}
         withSearch withPagination withRowNumbers
-        defaultPageSize={25} maxHeight={520}
+        defaultPageSize={25}
         headerAction={
           <button className={styles.addBtn} onClick={openAddForm}><MdAdd /> Add Drug</button>
         }
